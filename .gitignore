@@ -1,0 +1,24 @@
+# 原始資料與敏感財務檔（絕不上傳）
+outputs/*.xlsx
+outputs/*.xls
+outputs/*.pdf
+outputs/~$*
+work/*.xlsx
+work/_*
+
+# 專案暫存與系統檔
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.log
+*.inspect.ndjson
+
+# 獨立的 GitHub Pages 產出倉庫
+outputs/web/.git/
+
+# Node / Python 暫存
+node_modules/
+__pycache__/
+*.pyc
+.venv/
