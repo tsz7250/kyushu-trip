@@ -21,6 +21,7 @@ import openpyxl
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 EXCEL_PATH = ROOT_DIR / "outputs" / "北九州10天9夜_四人版.xlsx"
+CHECKLIST_MD_PATH = ROOT_DIR / "outputs" / "行前與行李清單.md"
 PLACES_PATH = ROOT_DIR / "work" / "places.json"
 TEMPLATE_PATH = ROOT_DIR / "work" / "web_template.html"
 OUT_DIR = ROOT_DIR / "outputs" / "web"
@@ -969,6 +970,49 @@ def parse_shopping(rows: list[list[Any]], matcher: PlaceMatcher) -> tuple[dict[s
     )
 
 
+def parse_checklist_md(md_path: Path) -> dict[str, Any]:
+    if not md_path.exists():
+        return {"subtitle": "", "sections": [], "notes": []}
+    subtitle = ""
+    sections: list[dict[str, Any]] = []
+    notes: list[str] = []
+    curr_sec: dict[str, Any] | None = None
+    curr_grp: dict[str, Any] | None = None
+    seq = 0
+    for raw in md_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line == "---" or line.startswith("# "):
+            continue
+        if line.startswith("> ") and not subtitle:
+            subtitle = line[2:].strip()
+            continue
+        if line.startswith("## "):
+            title = line[3:].strip()
+            if "提醒" in title:
+                curr_sec = None
+                curr_grp = None
+                continue
+            curr_sec = {"title": title, "groups": []}
+            sections.append(curr_sec)
+            curr_grp = None
+            continue
+        if line.startswith("### ") and curr_sec is not None:
+            curr_grp = {"title": line[4:].strip(), "items": []}
+            curr_sec["groups"].append(curr_grp)
+            continue
+        m_chk = re.match(r"^-\s+\[([ xX])\]\s+(.*)$", line)
+        if m_chk and curr_sec is not None:
+            if curr_grp is None:
+                curr_grp = {"title": "", "items": []}
+                curr_sec["groups"].append(curr_grp)
+            seq += 1
+            curr_grp["items"].append({"id": f"prechk-{seq}", "text": m_chk.group(2).strip()})
+            continue
+        if line.startswith("- ") and curr_sec is None:
+            notes.append(line[2:].strip())
+    return {"subtitle": subtitle, "sections": sections, "notes": notes}
+
+
 def privacy_gate(html: str) -> None:
     hits: list[tuple[str, str]] = []
     for term in FORBIDDEN_TERMS:
@@ -1018,6 +1062,7 @@ def main() -> int:
     backup_data = parse_sakurajima_backup(backup_rows, matcher)
     transport_data = parse_transport(transport_rows, flights, rentals)
     shopping_data, unmatched_shops = parse_shopping(shopping_rows, matcher)
+    checklist_data = parse_checklist_md(CHECKLIST_MD_PATH)
 
     trip_data = {
         "meta": {
@@ -1033,6 +1078,7 @@ def main() -> int:
         "sakurajima_backup": backup_data,
         "transport": transport_data,
         "shopping": shopping_data,
+        "checklist": checklist_data,
         "budget": budget_data,
     }
 
@@ -1051,11 +1097,12 @@ def main() -> int:
     OUT_NOJEKYLL.write_text("", encoding="utf-8")
 
     shop_count = sum(len(g["items"]) for g in shopping_data["groups"])
+    chk_count = sum(len(g["items"]) for s in checklist_data["sections"] for g in s["groups"])
     print(f"[成功] 已產出：{OUT_HTML}（{len(final_html):,} bytes）")
     print(
         f"  - 行程：{len(days_data)} 天｜櫻島備案：{len(backup_data['timeline'])} 段｜"
         f"交通劃位：{len(transport_data['jr_tickets'])} 段｜飯店：{len(budget_data['hotels'])} 間｜"
-        f"採買：{shop_count} 項"
+        f"採買：{shop_count} 項｜行前與行李：{chk_count} 項"
     )
     print(f"  - 地圖地點總匹配次數：{matcher.matched_count}｜脫敏處理筆數：{redacted_count}")
     if unmatched_shops:

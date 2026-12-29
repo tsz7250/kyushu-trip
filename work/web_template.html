@@ -561,7 +561,7 @@ details.box .box-body { padding: 12px 14px; border-top: 1px solid var(--border);
   border-top: 1px solid var(--border);
   padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 2px;
 }
 .bnav-btn {
@@ -639,6 +639,7 @@ details.box .box-body { padding: 12px 14px; border-top: 1px solid var(--border);
   <section id="view-itinerary"></section>
   <section id="view-transport" class="hidden"></section>
   <section id="view-shopping" class="hidden"></section>
+  <section id="view-checklist" class="hidden"></section>
   <section id="view-budget" class="hidden"></section>
   <div class="footer-meta" id="footer-meta"></div>
 </main>
@@ -655,6 +656,7 @@ const ICONS = {
   itinerary: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
   transport: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16"/><circle cx="8.5" cy="15" r="1"/><circle cx="15.5" cy="15" r="1"/><path d="M8 18l-2 3"/><path d="M16 18l2 3"/></svg>',
   shopping: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+  checklist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
   budget: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10l9-7 9 7v11a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>'
 };
 
@@ -662,6 +664,7 @@ const TABS = [
   { id: "itinerary", label: "行程", icon: ICONS.itinerary },
   { id: "transport", label: "交通", icon: ICONS.transport },
   { id: "shopping", label: "採買", icon: ICONS.shopping },
+  { id: "checklist", label: "清單", icon: ICONS.checklist },
   { id: "budget", label: "費用住宿", icon: ICONS.budget }
 ];
 
@@ -1274,6 +1277,70 @@ function renderBudget() {
   document.getElementById("view-budget").innerHTML = html;
 }
 
+function fmtInlineMd(s) {
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+function renderChecklist() {
+  const cl = TRIP_DATA.checklist || { subtitle: "", sections: [], notes: [] };
+  const allItems = cl.sections.flatMap(s => s.groups.flatMap(g => g.items));
+  const doneCount = allItems.filter(i => state.checks[i.id]).length;
+  const pct = allItems.length ? Math.round((doneCount / allItems.length) * 100) : 0;
+
+  let html = `<div class="card">
+    <div class="card-title">
+      <span>✅ 行前與行李清單</span>
+      <button type="button" class="reset-btn" id="btn-reset-checklist">重設勾選</button>
+    </div>
+    ${cl.subtitle ? `<div class="muted" style="margin-bottom:10px;">${esc(cl.subtitle)}</div>` : ""}
+    <div class="shop-stats">
+      <div class="stat-box"><div class="stat-label">完成進度</div><div class="stat-val">${doneCount} / ${allItems.length}</div><div class="stat-sub">${pct}%｜本機自動保存</div></div>
+      <div class="stat-box"><div class="stat-label">待辦項目</div><div class="stat-val">${allItems.length - doneCount}</div><div class="stat-sub">出發前逐項打勾</div></div>
+    </div>
+  </div>`;
+
+  for (const sec of cl.sections) {
+    const secItems = sec.groups.flatMap(g => g.items);
+    const secDone = secItems.filter(i => state.checks[i.id]).length;
+    html += `<details class="box" open><summary>${esc(sec.title)}（${secDone}/${secItems.length}）</summary><div class="box-body">`;
+    for (const grp of sec.groups) {
+      if (grp.title) {
+        html += `<div class="section-hd" style="margin-top:6px;"><span>${esc(grp.title)}</span><span>${grp.items.length} 項</span></div>`;
+      }
+      for (const item of grp.items) {
+        const checked = !!state.checks[item.id];
+        html += `<div class="check-item ${checked ? "checked" : ""}">
+          <input type="checkbox" class="ci-box" data-check="${esc(item.id)}" ${checked ? "checked" : ""} aria-label="勾選 ${esc(item.text)}">
+          <div class="ci-body"><div class="ci-name" style="font-weight:500;">${fmtInlineMd(item.text)}</div></div>
+        </div>`;
+      }
+    }
+    html += `</div></details>`;
+  }
+
+  if (cl.notes && cl.notes.length) {
+    html += `<div class="card"><div class="card-title">📝 行李與移動提醒</div><ul class="note-list">` +
+      cl.notes.map(n => `<li>${fmtInlineMd(n)}</li>`).join("") + `</ul></div>`;
+  }
+
+  const container = document.getElementById("view-checklist");
+  container.innerHTML = html;
+
+  const resetBtn = document.getElementById("btn-reset-checklist");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      if (confirm("確定要清除所有行前與行李勾選紀錄嗎？")) {
+        for (const item of allItems) delete state.checks[item.id];
+        saveChecks();
+        renderChecklist();
+      }
+    });
+  }
+  bindCheckboxes(container);
+}
+
 function bindCheckboxes(root) {
   root.querySelectorAll("[data-check]").forEach(cb => {
     cb.addEventListener("change", () => {
@@ -1282,6 +1349,7 @@ function bindCheckboxes(root) {
       else delete state.checks[id];
       saveChecks();
       if (state.tab === "shopping") renderShopping();
+      else if (state.tab === "checklist") renderChecklist();
       else if (state.tab === "itinerary") renderItinerary();
     });
   });
@@ -1294,11 +1362,13 @@ function renderAll() {
   document.getElementById("view-itinerary").classList.toggle("hidden", state.tab !== "itinerary");
   document.getElementById("view-transport").classList.toggle("hidden", state.tab !== "transport");
   document.getElementById("view-shopping").classList.toggle("hidden", state.tab !== "shopping");
+  document.getElementById("view-checklist").classList.toggle("hidden", state.tab !== "checklist");
   document.getElementById("view-budget").classList.toggle("hidden", state.tab !== "budget");
 
   if (state.tab === "itinerary") renderItinerary();
   else if (state.tab === "transport") renderTransport();
   else if (state.tab === "shopping") renderShopping();
+  else if (state.tab === "checklist") renderChecklist();
   else if (state.tab === "budget") renderBudget();
 }
 
