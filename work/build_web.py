@@ -1026,6 +1026,9 @@ def privacy_gate(html: str) -> None:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if not EXCEL_PATH.exists():
         print(f"[錯誤] 找不到 Excel：{EXCEL_PATH}", file=sys.stderr)
         return 1
